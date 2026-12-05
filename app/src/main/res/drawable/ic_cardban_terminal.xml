@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Clearly visible payment card entering the reader -->
+    <path android:fillColor="#55D6CC"
+        android:pathData="M9,12h42c3.3,0 6,2.7 6,6v17c0,3.3 -2.7,6 -6,6h-42c-3.3,0 -6,-2.7 -6,-6v-17c0,-3.3 2.7,-6 6,-6z" />
+    <path android:fillColor="#183B63"
+        android:pathData="M12,20h42v5h-42z" />
+    <path android:fillColor="#F5C45E"
+        android:pathData="M13,28h10v9h-10z" />
+    <path android:fillColor="#00000000" android:strokeColor="#183B63" android:strokeWidth="1.5"
+        android:pathData="M18,28v9M13,32.5h10" />
+    <!-- Main handheld POS terminal body -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M35,25h39c6.1,0 11,4.9 11,11v55c0,6.1 -4.9,11 -11,11h-39c-6.1,0 -11,-4.9 -11,-11v-55c0,-6.1 4.9,-11 11,-11z" />
+    <path android:fillColor="#183B63"
+        android:pathData="M35,30h39c3.3,0 6,2.7 6,6v3h-51v-3c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Bright, unmistakable display -->
+    <path android:fillColor="#55D6CC"
+        android:pathData="M31,43h47v20h-47z" />
+    <path android:fillColor="#183B63"
+        android:pathData="M37,48h35v3h-35zM37,55h22v3h-22z" />
+    <!-- Card slot -->
+    <path android:fillColor="#183B63"
+        android:pathData="M31,67h47v5h-47z" />
+    <!-- High contrast keypad -->
+    <path android:fillColor="#183B63"
+        android:pathData="M36,80a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0M50,80a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0M64,80a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0M36,91a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0M50,91a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0M64,91a3.7,3.7 0,1 0,7.4 0a3.7,3.7 0,1 0,-7.4 0" />
+</vector>
