@@ -100,8 +100,12 @@ object SmsExpenseParser {
     private fun findExplicitPositiveDebitAmount(text: String): Long? {
         for (line in text.lineSequence()) {
             val trimmed = line.trim()
-            if (trimmed.contains("مانده") || !debitWord.containsMatchIn(trimmed)) continue
-            val keyword = debitWord.find(trimmed) ?: continue
+            if (trimmed.contains("مانده")) continue
+            // Some banks (including Parsian) send a successful-payment notice rather than
+            // the usual debit wording. Accept only the explicit bank-notice construction;
+            // do not treat generic "پرداخت مبلغ ..." messages as expenses.
+            val successfulPaymentNotice = Regex("پرداخت\\s+شما.*?به\\s+مبلغ")
+            val keyword = debitWord.find(trimmed) ?: successfulPaymentNotice.find(trimmed) ?: continue
             val afterKeyword = trimmed.substring(keyword.range.last + 1)
             val raw = amountToken.find(afterKeyword)?.groupValues?.get(1) ?: continue
             raw.replace(",", "").replace(" ", "").toLongOrNull()?.let { if (it > 0) return it }
