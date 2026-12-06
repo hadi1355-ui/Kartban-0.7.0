@@ -1,3 +1,4 @@
+
 name: Kartban Release Build
 
 on:
@@ -11,6 +12,7 @@ permissions:
 jobs:
   test-and-release:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -31,16 +33,23 @@ jobs:
           KARTBAN_RELEASE_BUNDLE: ${{ secrets.KARTBAN_RELEASE_BUNDLE }}
         run: |
           python3 - <<'PY'
-          import os, json, base64
+          import os, json, base64, sys
+
           raw = os.environ.get("KARTBAN_RELEASE_BUNDLE", "")
           if not raw:
               raise SystemExit("Missing GitHub secret: KARTBAN_RELEASE_BUNDLE")
+
           data = json.loads(base64.b64decode(raw))
-          key_path = os.path.join(os.environ["RUNNER_TEMP"], "kartban-release.jks")
+          key_path = os.path.join(
+              os.environ["RUNNER_TEMP"], "kartban-release.jks"
+          )
+
           with open(key_path, "wb") as f:
               f.write(base64.b64decode(data["keystore_base64"]))
+
           if os.path.getsize(key_path) == 0:
               raise SystemExit("Keystore file is empty")
+
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"KARTBAN_KEYSTORE_PATH={key_path}\n")
               f.write(f"KARTBAN_STORE_PASSWORD={data['store_password']}\n")
