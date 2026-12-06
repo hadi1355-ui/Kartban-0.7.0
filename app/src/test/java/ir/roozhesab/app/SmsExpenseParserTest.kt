@@ -71,7 +71,7 @@ class SmsExpenseParserTest {
 
     @Test fun parsesBankMelliTrailingMinusEvenWhenLineSaysTransfer() {
         val body = "بانك ملي ايران\nانتقال:511,000-\nحساب:60008\nمانده:191,265\n0908-22:39"
-        val result = SmsExpenseParser.parseDebit("30009417", body, 1_795_000_000_000L)
+        val result = SmsExpenseParser.parseDebit("30009417", body, 1_796_500_000_000L)
         assertNotNull(result)
         assertEquals(511_000L, result!!.amount)
         assertEquals("بانک ملی ایران", result.bankName)
