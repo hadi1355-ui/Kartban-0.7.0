@@ -5,6 +5,18 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        create("release") {
+            val storeFilePath = System.getenv("KARTBAN_KEYSTORE_PATH")
+            if (!storeFilePath.isNullOrBlank()) {
+                storeFile = file(storeFilePath)
+                storePassword = System.getenv("KARTBAN_STORE_PASSWORD")
+                keyAlias = System.getenv("KARTBAN_KEY_ALIAS")
+                keyPassword = System.getenv("KARTBAN_KEY_PASSWORD")
+            }
+        }
+    }
+
     namespace = "ir.roozhesab.app"
     compileSdk = 35
     defaultConfig {
@@ -14,6 +26,12 @@ android {
         versionCode = 23
         versionName = "0.7.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
