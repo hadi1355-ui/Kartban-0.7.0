@@ -98,7 +98,8 @@ class MainActivity : ComponentActivity() {
                     fontScale = fontScale
                 )
             ) {
-            MaterialTheme(colorScheme = colors, typography = Typography(defaultFontFamily = CardbanFontFamily)) {
+            MaterialTheme(colorScheme = colors) {
+                CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = CardbanFontFamily)) {
                 ExpenseScreen(
                     store, settings,
                     { from, until, mappings -> scanSmsRange(from, until, mappings) },
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     darkMode,
                     { enabled -> settings.setDarkTheme(enabled); darkMode = enabled }
                 )
+                }
             }
             }
         }
