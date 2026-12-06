@@ -1,27 +1,61 @@
-name: Kartban Android CI
+name: Kartban Release Build
+
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
 permissions:
   contents: read
+
 jobs:
-  test-and-build:
+  test-and-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Kartban unit tests
+
+      - name: Unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
-      - name: Build Kartban debug APK
-        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Prepare signing key from one GitHub Secret
+        env:
+          KARTBAN_RELEASE_BUNDLE: ${{ secrets.KARTBAN_RELEASE_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import os, json, base64
+          raw = os.environ.get("KARTBAN_RELEASE_BUNDLE", "")
+          if not raw:
+              raise SystemExit("Missing GitHub secret: KARTBAN_RELEASE_BUNDLE")
+          data = json.loads(base64.b64decode(raw))
+          key_path = os.path.join(os.environ["RUNNER_TEMP"], "kartban-release.jks")
+          with open(key_path, "wb") as f:
+              f.write(base64.b64decode(data["keystore_base64"]))
+          if os.path.getsize(key_path) == 0:
+              raise SystemExit("Keystore file is empty")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"KARTBAN_KEYSTORE_PATH={key_path}\n")
+              f.write(f"KARTBAN_STORE_PASSWORD={data['store_password']}\n")
+              f.write(f"KARTBAN_KEY_ALIAS={data['key_alias']}\n")
+              f.write(f"KARTBAN_KEY_PASSWORD={data['key_password']}\n")
+          PY
+
+      - name: Build signed release APK
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify release APK exists
+        run: test -s app/build/outputs/apk/release/app-release.apk
+
       - uses: actions/upload-artifact@v4
         with:
-          name: kartban-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: kartban-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
