@@ -2,8 +2,8 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_roozhesab"
-        android:roundIcon="@mipmap/ic_roozhesab"
+        android:icon="@mipmap/ic_cardban"
+        android:roundIcon="@mipmap/ic_cardban"
         android:label="کارت‌بان"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"

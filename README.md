@@ -155,3 +155,20 @@ GitHub Actions با هر push به `main` تست‌های واحد و `assembleD
 
 ### وضعیت ساخت و انتشار
 این بسته سورس است. Android SDK/Gradle در محیط آماده‌سازی نصب نبود و APK ساخته یا روی گوشی آزمایش نشده است. برای انتشار عمومی، اجرای CI، تست export/import روی دستگاه واقعی و ساخت APK با همان کلید امضای انتشار ضروری است. برنامه را برای نصب نسخه جدید حذف نکنید.
+
+
+## Version 0.7.2 — SMS date inference
+- Uses Android's actual SMS received timestamp as the inference anchor, not the phone's current date at scan time.
+- Infers a missing Persian year from the closest valid candidate around the receipt date.
+- Infers missing month/year for day-only messages only within a conservative 45-day window.
+- Supports compact bank dates such as `0908-22:39`.
+- Uses the SMS receipt calendar date when the message contains a time but no date.
+- Rejects impossible or ambiguous date-shaped values instead of silently assigning a fabricated date.
+- Adds tests for Nowruz rollover, month rollover, compact dates, time-only messages, and invalid/ambiguous dates.
+
+
+## فونت و هویت بصری نسخه ۰.۷.۳
+- فونت Noto Sans Arabic به‌صورت داخلی در برنامه بسته‌بندی شده است؛ بنابراین ظاهر نوشته‌ها به فونت نصب‌شده روی گوشی وابسته نیست.
+- اندازه نوشته‌ها با چهار سطح کوچک، معمولی، بزرگ و خیلی بزرگ تنظیم می‌شود و انتخاب کاربر ذخیره می‌ماند.
+- نشان اختصاصی کارت‌بان برای آیکون نصب و سربرگ برنامه یکسان‌سازی شده است.
+- متن مجوز فونت در پوشه `THIRD_PARTY_NOTICES` قرار دارد.

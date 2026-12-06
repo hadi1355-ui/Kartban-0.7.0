@@ -11,18 +11,26 @@ object SmsExpenseParser {
         val year: Int?, val month: Int, val day: Int,
         val hour: Int = 0, val minute: Int = 0, val second: Int = 0
     )
+    enum class DateConfidence { EXPLICIT_FULL_DATE, INFERRED_YEAR, INFERRED_MONTH, RECEIPT_TIMESTAMP }
+
     data class Candidate(
         val amount: Long,
         val timestamp: Long,
         val fingerprint: String,
         val persianDate: PersianDateParts? = null,
-        val bankName: String = ""
+        val bankName: String = "",
+        val dateConfidence: DateConfidence = DateConfidence.RECEIPT_TIMESTAMP
+    )
+
+    private data class DateResolution(
+        val parts: PersianDateParts? = null,
+        val confidence: DateConfidence = DateConfidence.RECEIPT_TIMESTAMP,
+        val invalid: Boolean = false
     )
 
     private val amountToken = Regex("(?<![0-9])([0-9][0-9,٬،]{2,})")
     private val leadingNegative = Regex("(?<![0-9])[-−﹣－]\\s*([0-9][0-9,٬، ]*[0-9]|[0-9]{4,})(?![0-9])")
     private val trailingNegative = Regex("(?<![0-9])([0-9][0-9,٬، ]*[0-9]|[0-9]{4,})\\s*[-−﹣－](?![0-9])")
-    private val datePattern = Regex("(?<![0-9])(?:(\\d{2}|\\d{4})/)?(\\d{1,2})/(\\d{1,2})(?:[-_ T\\r\\n]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?")
     private val bankMarker = "10.6461472.1"
     private val debitWord = Regex("برداشت|خرید|پرداخت قبض|پرداخت قسط|کارمزد")
     private val otpWords = listOf("رمز پویا", "رمز یکبار مصرف", "کد تایید", "کد تأیید", "رمز:", "رمز :")
@@ -74,13 +82,17 @@ object SmsExpenseParser {
         val parsedAmount = signedNegative ?: (if (bankContext) findExplicitPositiveDebitAmount(text) else null) ?: return null
         if (parsedAmount <= 0) return null
 
-        val persianDate = parsePersianDate(text)
+        val dateResolution = resolvePersianDate(text, timestamp)
+        // A date-shaped but impossible/ambiguous date must not silently fall back to the
+        // SMS receipt date: doing so would create a financially misleading transaction.
+        if (dateResolution.invalid) return null
+        val persianDate = dateResolution.parts
         // Keep the same fingerprint recipe used by 0.5.7 so a rescan matches existing records
         // and cannot replace user-edited descriptions/categories.
         val raw = "$sender|$timestamp|$parsedAmount|${text.hashCode()}"
         val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
         val bankName = configuredBankName ?: suggestedBankName ?: detectBankName(text)
-        return Candidate(parsedAmount, timestamp, hash, persianDate, bankName)
+        return Candidate(parsedAmount, timestamp, hash, persianDate, bankName, dateResolution.confidence)
     }
 
     private fun findSignedNegativeAmount(text: String): Long? {
@@ -145,38 +157,173 @@ object SmsExpenseParser {
         return banks.firstOrNull { (needle, _) -> normalized.contains(needle) }?.second.orEmpty()
     }
 
-    private fun parsePersianDate(text: String): PersianDateParts? {
-        val match = datePattern.find(text) ?: return null
-        val rawYear = match.groupValues[1].takeIf { it.isNotBlank() }?.toIntOrNull()
-        val year = rawYear?.let { if (it < 100) 1400 + it else it }
-        val month = match.groupValues[2].toIntOrNull() ?: return null
-        val day = match.groupValues[3].toIntOrNull() ?: return null
-        val hour = match.groupValues[4].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
-        val minute = match.groupValues[5].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
-        val second = match.groupValues[6].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
-        if (month !in 1..12 || day !in 1..31 ||
-            hour !in 0..23 || minute !in 0..59 || second !in 0..59
-        ) return null
+    /**
+     * Resolves incomplete bank dates against the SMS provider's receipt timestamp.
+     * The receipt timestamp is the anchor; the phone's current date is deliberately not used.
+     *
+     * Supported examples:
+     *  - 1405/09/13-19:49 (complete Persian date)
+     *  - 05/09/13-19:49 (two-digit Persian year)
+     *  - 09/13-19:49 (month/day; infer year)
+     *  - 0908-22:39 (compact month/day used by some bank messages)
+     *  - 13-19:49 or a standalone 13 (infer month/year only when close to receipt)
+     *  - 19:49 (use receipt date, retain explicit transaction time)
+     */
+    private fun resolvePersianDate(text: String, receivedAt: Long): DateResolution {
+        val received = PersianCalendar().apply { timeInMillis = receivedAt }
+        val receivedYear = received.get(PersianCalendar.YEAR)
+        val receivedMonth = received.get(PersianCalendar.MONTH) + 1
+        val receivedDay = received.get(PersianCalendar.DAY_OF_MONTH)
+        val receivedHour = received.get(PersianCalendar.HOUR_OF_DAY)
+        val receivedMinute = received.get(PersianCalendar.MINUTE)
+        val receivedSecond = received.get(PersianCalendar.SECOND)
 
-        // Validate against the actual Persian calendar (including Esfand leap years).
-        // A missing year uses the SMS receipt year only for validation; the returned
-        // date keeps year=null so the caller can apply its existing fallback behavior.
-        val validationYear = year ?: PersianCalendar().get(PersianCalendar.YEAR)
-        val validDate = runCatching {
-            PersianCalendar().apply {
-                isLenient = false
-                clear()
-                set(PersianCalendar.YEAR, validationYear)
-                set(PersianCalendar.MONTH, month - 1)
-                set(PersianCalendar.DAY_OF_MONTH, day)
-                set(PersianCalendar.HOUR_OF_DAY, hour)
-                set(PersianCalendar.MINUTE, minute)
-                set(PersianCalendar.SECOND, second)
-                timeInMillis // Force strict calendar validation.
+        val slashOrDashDate = Regex("(?<![0-9])(?:(\\d{2}|\\d{4})[/-])?(\\d{1,2})/(\\d{1,2})(?:[-_ T\\r\\n]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?(?![0-9])")
+        val compactMonthDay = Regex("(?<![0-9])(\\d{2})(\\d{2})[-_ ]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?![0-9])")
+        val dayWithTime = Regex("(?<![0-9])(?:روز\\s*)?(\\d{1,2})[-_ ]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?![0-9])")
+        val timeOnly = Regex("(?<![0-9])(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?![0-9])")
+
+        fun intGroup(m: MatchResult, index: Int, default: Int = 0): Int = m.groupValues[index].takeIf { it.isNotBlank() }?.toIntOrNull() ?: default
+        fun validTime(h: Int, min: Int, sec: Int): Boolean = h in 0..23 && min in 0..59 && sec in 0..59
+        fun validPersianDate(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long? {
+            if (year !in 1300..1500 || month !in 1..12 || day !in 1..31 || !validTime(hour, minute, second)) return null
+            return runCatching {
+                PersianCalendar().apply {
+                    isLenient = false
+                    clear()
+                    set(PersianCalendar.YEAR, year)
+                    set(PersianCalendar.MONTH, month - 1)
+                    set(PersianCalendar.DAY_OF_MONTH, day)
+                    set(PersianCalendar.HOUR_OF_DAY, hour)
+                    set(PersianCalendar.MINUTE, minute)
+                    set(PersianCalendar.SECOND, second)
+                    set(PersianCalendar.MILLISECOND, 0)
+                }.timeInMillis
+            }.getOrNull()
+        }
+        fun partsFromMillis(millis: Long): PersianDateParts {
+            val c = PersianCalendar().apply { timeInMillis = millis }
+            return PersianDateParts(c.get(PersianCalendar.YEAR), c.get(PersianCalendar.MONTH) + 1,
+                c.get(PersianCalendar.DAY_OF_MONTH), c.get(PersianCalendar.HOUR_OF_DAY),
+                c.get(PersianCalendar.MINUTE), c.get(PersianCalendar.SECOND))
+        }
+
+        // Full or partial slash date. Search the whole message, but require date separators
+        // so account/card numbers cannot be mistaken for dates.
+        val dateMatch = slashOrDashDate.find(text)
+        if (dateMatch != null) {
+            val rawYear = dateMatch.groupValues[1].takeIf { it.isNotBlank() }?.toIntOrNull()
+            val month = intGroup(dateMatch, 2, -1)
+            val day = intGroup(dateMatch, 3, -1)
+            val hour = intGroup(dateMatch, 4)
+            val minute = intGroup(dateMatch, 5)
+            val second = intGroup(dateMatch, 6)
+            if (month !in 1..12 || day !in 1..31 || !validTime(hour, minute, second)) return DateResolution(invalid = true)
+
+            val normalizedYear = when {
+                rawYear == null -> null
+                rawYear < 100 -> 1400 + rawYear
+                rawYear in 1900..2200 -> {
+                    // A four-digit Gregorian year is converted to the Persian calendar.
+                    val gregorian = runCatching {
+                        java.util.GregorianCalendar().apply {
+                            isLenient = false; clear(); set(rawYear, month - 1, day, hour, minute, second)
+                            set(java.util.Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                    }.getOrNull() ?: return DateResolution(invalid = true)
+                    val converted = partsFromMillis(gregorian)
+                    val ms = validPersianDate(converted.year ?: return DateResolution(invalid = true), converted.month,
+                        converted.day, converted.hour, converted.minute, converted.second)
+                        ?: return DateResolution(invalid = true)
+                    return DateResolution(partsFromMillis(ms), DateConfidence.EXPLICIT_FULL_DATE)
+                }
+                else -> rawYear
             }
-        }.isSuccess
-        if (!validDate) return null
+            if (normalizedYear != null) {
+                val millis = validPersianDate(normalizedYear, month, day, hour, minute, second)
+                    ?: return DateResolution(invalid = true)
+                return DateResolution(partsFromMillis(millis), DateConfidence.EXPLICIT_FULL_DATE)
+            }
 
-        return PersianDateParts(year, month, day, hour, minute, second)
+            // Missing year: compare this and adjacent Persian years to the SMS receipt time.
+            // Never select a date materially after receipt; allow a small delivery/clock tolerance.
+            val tolerance = 6L * 60L * 60L * 1000L
+            val maxAge = 183L * 24L * 60L * 60L * 1000L
+            val options = (receivedYear - 1..receivedYear + 1).mapNotNull { year ->
+                val ms = validPersianDate(year, month, day, hour, minute, second) ?: return@mapNotNull null
+                val delta = receivedAt - ms
+                if (delta >= -tolerance && delta <= maxAge) ms else null
+            }
+            val chosen = options.minByOrNull { kotlin.math.abs(receivedAt - it) }
+                ?: return DateResolution(invalid = true)
+            return DateResolution(partsFromMillis(chosen), DateConfidence.INFERRED_YEAR)
+        }
+
+        // Compact MMDD-HH:mm date used by some bank SMS templates (e.g. 0908-22:39).
+        val compactMatch = compactMonthDay.find(text)
+        if (compactMatch != null) {
+            val month = intGroup(compactMatch, 1, -1)
+            val day = intGroup(compactMatch, 2, -1)
+            val hour = intGroup(compactMatch, 3, -1)
+            val minute = intGroup(compactMatch, 4, -1)
+            val second = intGroup(compactMatch, 5)
+            if (month !in 1..12 || day !in 1..31 || !validTime(hour, minute, second)) return DateResolution(invalid = true)
+            val tolerance = 6L * 60L * 60L * 1000L
+            val maxAge = 183L * 24L * 60L * 60L * 1000L
+            val options = (receivedYear - 1..receivedYear + 1).mapNotNull { year ->
+                val ms = validPersianDate(year, month, day, hour, minute, second) ?: return@mapNotNull null
+                val delta = receivedAt - ms
+                if (delta >= -tolerance && delta <= maxAge) ms else null
+            }
+            val chosen = options.minByOrNull { kotlin.math.abs(receivedAt - it) }
+                ?: return DateResolution(invalid = true)
+            return DateResolution(partsFromMillis(chosen), DateConfidence.INFERRED_YEAR)
+        }
+
+        // Day-only date: infer the nearest valid occurrence in the 45 days before receipt.
+        // A day number by itself is too ambiguous outside this short window, so do not guess.
+        val dayMatch = dayWithTime.find(text)
+        val standaloneDay = if (dayMatch == null) Regex("(?m)^\\s*(\\d{1,2})\\s*$").find(text) else null
+        if (dayMatch != null || standaloneDay != null) {
+            val day = if (dayMatch != null) intGroup(dayMatch, 1, -1) else intGroup(standaloneDay!!, 1, -1)
+            val hour = if (dayMatch != null) intGroup(dayMatch, 2) else receivedHour
+            val minute = if (dayMatch != null) intGroup(dayMatch, 3) else receivedMinute
+            val second = if (dayMatch != null) intGroup(dayMatch, 4) else receivedSecond
+            if (day !in 1..31 || !validTime(hour, minute, second)) return DateResolution(invalid = true)
+            val lowerBound = receivedAt - 45L * 24L * 60L * 60L * 1000L
+            val upperBound = receivedAt + 5L * 60L * 1000L
+            val options = mutableListOf<Long>()
+            for (year in receivedYear - 1..receivedYear) for (month in 1..12) {
+                val ms = validPersianDate(year, month, day, hour, minute, second) ?: continue
+                if (ms in lowerBound..upperBound) options += ms
+            }
+            val chosen = options.maxOrNull() ?: return DateResolution(invalid = true)
+            return DateResolution(partsFromMillis(chosen), DateConfidence.INFERRED_MONTH)
+        }
+
+        // Time only: the provider's SMS receipt date is the best available date anchor.
+        val timeMatch = timeOnly.find(text)
+        if (timeMatch != null) {
+            val hour = intGroup(timeMatch, 1, -1)
+            val minute = intGroup(timeMatch, 2, -1)
+            val second = intGroup(timeMatch, 3)
+            if (!validTime(hour, minute, second)) return DateResolution(invalid = true)
+            val sameDay = validPersianDate(receivedYear, receivedMonth, receivedDay, hour, minute, second)
+                ?: return DateResolution(invalid = true)
+            // Some banks omit the date and send only HH:mm:ss. If the SMS arrived shortly
+            // after midnight but its transaction time is late evening, the transaction
+            // almost certainly belongs to the previous local calendar day.
+            val resolvedMillis = if (sameDay - receivedAt > 6L * 60L * 60L * 1000L) {
+                PersianCalendar().apply {
+                    timeInMillis = sameDay
+                    add(PersianCalendar.DAY_OF_MONTH, -1)
+                }.timeInMillis
+            } else sameDay
+            return DateResolution(partsFromMillis(resolvedMillis), DateConfidence.RECEIPT_TIMESTAMP)
+        }
+
+        // No date or time in the text: keep the exact SMS provider timestamp.
+        return DateResolution()
     }
+
 }

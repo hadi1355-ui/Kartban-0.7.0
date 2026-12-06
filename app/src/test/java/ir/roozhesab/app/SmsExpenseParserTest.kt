@@ -2,6 +2,7 @@ package ir.roozhesab.app
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.ibm.icu.util.PersianCalendar
 
 class SmsExpenseParserTest {
     @Test fun normalizesPersianAndArabicDigits() {
@@ -173,18 +174,118 @@ class SmsExpenseParserTest {
     @Test fun stillParsesDateWithoutYear() {
         val result = SmsExpenseParser.parseDebit("sender", "برداشت 120,000\n09/08_14:35", 1764950000000L)
         assertNotNull(result)
-        assertEquals(9, result!!.persianDate!!.month)
-        assertEquals(8, result.persianDate.day)
-        assertEquals(14, result.persianDate.hour)
+        val date = result!!.persianDate!!
+        assertEquals(9, date.month)
+        assertEquals(8, date.day)
+        assertEquals(14, date.hour)
     }
 
-    @Test fun rejectsImpossiblePersianCalendarDate() {
+    private fun persianMillis(year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0): Long =
+        PersianCalendar().apply {
+            clear()
+            set(PersianCalendar.YEAR, year)
+            set(PersianCalendar.MONTH, month - 1)
+            set(PersianCalendar.DAY_OF_MONTH, day)
+            set(PersianCalendar.HOUR_OF_DAY, hour)
+            set(PersianCalendar.MINUTE, minute)
+        }.timeInMillis
+
+    @Test fun infersMissingYearFromSmsReceiptDate() {
+        val received = persianMillis(1405, 9, 15, 20, 0)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت 120,000\n09/13-19:49", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(9, date.month)
+        assertEquals(13, date.day)
+        assertEquals(SmsExpenseParser.DateConfidence.INFERRED_YEAR, result.dateConfidence)
+    }
+
+    @Test fun infersPreviousPersianYearAcrossNowruzBoundary() {
+        val received = persianMillis(1406, 1, 1, 1, 0)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت 120,000\n12/29-23:50", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(12, date.month)
+        assertEquals(29, date.day)
+    }
+
+    @Test fun infersMonthForDayOnlyDateNearMonthBoundary() {
+        val received = persianMillis(1405, 9, 2, 10, 0)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت 120,000\n30-09:15", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(8, date.month)
+        assertEquals(30, date.day)
+        assertEquals(SmsExpenseParser.DateConfidence.INFERRED_MONTH, result.dateConfidence)
+    }
+
+    @Test fun parsesCompactBankMelliMonthDayAndInfersYear() {
+        val received = persianMillis(1405, 9, 9, 22, 40)
+        val result = SmsExpenseParser.parseDebit("30009417", "بانک ملی\nانتقال:511,000-\nحساب:60008\nمانده:191,265\n0908-22:39", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(9, date.month)
+        assertEquals(8, date.day)
+        assertEquals(22, date.hour)
+        assertEquals(39, date.minute)
+    }
+
+    @Test fun timeOnlyUsesSmsReceiptCalendarDate() {
+        val received = persianMillis(1405, 9, 9, 22, 40)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت مبلغ 120,000\n19:49", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(9, date.month)
+        assertEquals(9, date.day)
+        assertEquals(19, date.hour)
+        assertEquals(49, date.minute)
+    }
+
+
+    @Test fun timeOnlyMessageReceivedJustAfterMidnightCanBelongToPreviousDay() {
+        val received = persianMillis(1405, 9, 10, 0, 5)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت مبلغ 120,000\n23:58", received)
+        assertNotNull(result)
+        val date = result!!.persianDate!!
+        assertEquals(1405, date.year)
+        assertEquals(9, date.month)
+        assertEquals(9, date.day)
+        assertEquals(23, date.hour)
+        assertEquals(58, date.minute)
+    }
+
+    @Test fun refusesToGuessDayOnlyDateWhenReceiptIsTooFarAway() {
+        val received = persianMillis(1405, 9, 20, 10, 0)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت 120,000\n31", received)
+        assertNull(result)
+    }
+
+    @Test fun refusesToGuessYearWhenYearlessDateIsMoreThanSixMonthsAway() {
+        val received = persianMillis(1405, 12, 1, 10, 0)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت 120,000\n12/29-23:50", received)
+        assertNull(result)
+    }
+
+    @Test fun usesExactSmsReceiptTimestampWhenMessageHasNoDateOrTime() {
+        val received = persianMillis(1405, 9, 9, 22, 40)
+        val result = SmsExpenseParser.parseDebit("200030", "برداشت مبلغ 120,000", received)
+        assertNotNull(result)
+        assertNull(result!!.persianDate)
+        assertEquals(SmsExpenseParser.DateConfidence.RECEIPT_TIMESTAMP, result.dateConfidence)
+        assertEquals(received, result.timestamp)
+    }
+
+    @Test fun rejectsImpossiblePersianCalendarDateInsteadOfUsingReceiptDate() {
         val result = SmsExpenseParser.parseDebit(
             "200030",
             "برداشت 120,000\n1405/12/31-19:49",
             1764950000000L
         )
-        assertNotNull(result)
-        assertNull(result!!.persianDate)
+        assertNull(result)
     }
 }

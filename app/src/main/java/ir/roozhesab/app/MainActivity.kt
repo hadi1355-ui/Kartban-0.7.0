@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
@@ -41,6 +43,12 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val CardbanFontFamily = FontFamily(
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_arabic_medium, FontWeight.Medium),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.Bold)
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ExpenseStore
@@ -90,7 +98,7 @@ class MainActivity : ComponentActivity() {
                     fontScale = fontScale
                 )
             ) {
-            MaterialTheme(colorScheme = colors) {
+            MaterialTheme(colorScheme = colors, typography = Typography(defaultFontFamily = CardbanFontFamily)) {
                 ExpenseScreen(
                     store, settings,
                     { from, until, mappings -> scanSmsRange(from, until, mappings) },
@@ -547,15 +555,11 @@ private data class MonthReportPoint(val label: String, val total: Long, val coun
 }
 
 @Composable private fun BrandMark(modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
-            Image(
-                painter = painterResource(id = ir.roozhesab.app.R.drawable.ic_cardban_terminal),
-                contentDescription = "نشان کارت‌بان؛ کارت‌خوان",
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    }
+    Image(
+        painter = painterResource(id = ir.roozhesab.app.R.drawable.ic_cardban_logo),
+        contentDescription = "نشان کارت‌بان",
+        modifier = modifier
+    )
 }
 
 @Composable private fun IconTextAction(symbol: String, label: String, onClick: () -> Unit) {
@@ -727,7 +731,7 @@ private data class MonthReportPoint(val label: String, val total: Long, val coun
                             OutlinedButton(onClick = onContactSupport, modifier = Modifier.fillMaxWidth()) { Text("ارتباط با طراح") }
                             Text("اندازه نوشته‌ها", fontWeight = FontWeight.SemiBold)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(0.9f to "کوچک", 1.0f to "معمولی", 1.1f to "بزرگ", 1.2f to "خیلی بزرگ").forEach { (scale, label) ->
+                                listOf(0.85f to "کوچک", 1.0f to "معمولی", 1.15f to "بزرگ", 1.3f to "خیلی بزرگ").forEach { (scale, label) ->
                                     FilterChip(selected = kotlin.math.abs(fontScale - scale) < 0.01f, onClick = { onFontScale(scale) }, label = { Text(label, fontSize = 10.sp) })
                                 }
                             }
@@ -766,8 +770,9 @@ private fun persianDateTimestamp(yearText: String, monthText: String, dayText: S
 }
 
 private fun SmsExpenseParser.PersianDateParts.toTimestamp(fallbackTimestamp: Long): Long {
-    val current = PersianCalendar().apply { timeInMillis = fallbackTimestamp }
-    val resolvedYear = year ?: current.get(PersianCalendar.YEAR)
+    // SmsExpenseParser has already resolved missing year/month using the SMS receipt timestamp.
+    // Keep this fallback only for compatibility with any older Candidate values.
+    val resolvedYear = year ?: PersianCalendar().apply { timeInMillis = fallbackTimestamp }.get(PersianCalendar.YEAR)
     return PersianCalendar().apply { clear(); set(PersianCalendar.YEAR, resolvedYear); set(PersianCalendar.MONTH, month - 1); set(PersianCalendar.DAY_OF_MONTH, day); set(PersianCalendar.HOUR_OF_DAY, hour); set(PersianCalendar.MINUTE, minute); set(PersianCalendar.SECOND, second); set(PersianCalendar.MILLISECOND, 0) }.timeInMillis
 }
 
